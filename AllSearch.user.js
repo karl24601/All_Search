@@ -29,7 +29,7 @@
 (() => {
   'use strict';
 
-  // 1. 一般模式和外语模式分别保存菜单与默认值，方向和外观共用。
+  // 1. 一般模式和外语模式分别保存清单与默认值，方向和外观共用。
   // BEGIN SHARED
   const kotobankTemplate = 'https://kotobank.jp/search?q=%s';
 
@@ -218,8 +218,20 @@
   }
 
   function label(item) {
-    return [item?.nameZh, item?.name].find(s => typeof s === 'string' && s.trim())?.trim() || '';
+    for (const value of [item?.nameZh, item?.name]) {
+      if (Number.isFinite(value)) return String(value);
+      if (typeof value === 'string' && value.trim()) return value.trim();
+    }
+    return '';
   }
+
+  function requireName(item, position) {
+    const name = label(item);
+    if (!name) throw new Error(position + '缺少名称。');
+    return name;
+  }
+
+  const invalidSiteURL = '网址格式不正确，请填写完整的 HTTP 或 HTTPS 网址。';
 
   // 网址和关键词。始终传递原文，只在最终导航时进行一次编码。
   function safeURL(value) {
@@ -285,7 +297,7 @@
 
   // END SHARED
 
-  // 2. 设置、列表持久化与搜索词提取。
+  // 2. 设置、清单持久化与搜索词提取。
   const defaults = {
     profile: 'general',
     mode: 'horizontal', align: 'flex-start',
@@ -306,7 +318,7 @@
       const value = GM_getValue(prefix + key);
       return typeof value === 'string' && /^\s*[[{]/.test(value) ? JSON.parse(value) : value;
     } catch {
-      if (strict) throw new Error('无法读取已保存的菜单，请检查存储权限和数据格式。');
+      if (strict) throw new Error('无法读取已保存的网站清单。');
       console.warn('[All Search] 无法读取设置，已使用默认值', key);
     }
   }
@@ -378,15 +390,14 @@
     return { word: word || '', score };
   }
 
-  function validateList(rows, grouped = true) {
-    if (!Array.isArray(rows)) throw new Error('配置须为数组。');
-    for (const [index, row] of rows.entries()) {
-      if (!label(row)) throw new Error('第 ' + (index + 1) + ' 项缺少名称。');
-      if (grouped) {
-        if (!Array.isArray(row.list)) throw new Error(label(row) + ' 缺少 list 数组。');
-        validateList(row.list, false);
-      } else if (!safeURL(row.url)) {
-        throw new Error(label(row) + ' 的地址无效，请使用不带登录信息的 HTTP 或 HTTPS 地址。');
+  function validateList(rows) {
+    if (!Array.isArray(rows)) throw new Error('网站清单格式错误。');
+    for (const [index, group] of rows.entries()) {
+      const title = requireName(group, `第 ${index + 1} 个分类`);
+      if (!Array.isArray(group.list)) throw new Error(title + '：网站清单格式错误。');
+      for (const [n, site] of group.list.entries()) {
+        const name = requireName(site, `${title}：第 ${n + 1} 个网站`);
+        if (!safeURL(site.url)) throw new Error(name + ' 的' + invalidSiteURL);
       }
     }
     return rows;
@@ -406,8 +417,10 @@
       current: readOldList(profile, 'sites'),
       preset: readOldList(profile, 'localDefault')
     };
-    for (const list of [state.current, state.preset]) {
-      if (list !== null && !validateList(list).length) throw new Error('网站列表为空。');
+    for (const key of ['current', 'preset']) {
+      if (state[key] !== null && !validateList(state[key]).length) {
+        throw new Error(key === 'current' ? '当前清单没有分类。' : '默认清单没有分类。');
+      }
     }
     return state;
   }
@@ -417,7 +430,7 @@
   function loadSites(profile = config.profile, fallback) {
     try { return activeList(menuState(profile), profile); }
     catch (error) {
-      console.warn('[All Search] 菜单读取失败，保留原存储。', error);
+      console.warn('[All Search] 网站清单读取失败。', error);
       return fallback ?? builtInSites(profile);
     }
   }
@@ -550,7 +563,7 @@
       if (path === '/w/index.php') return result(lang, query('search'));
     }
 
-    // 某些共用域名有 /us/ 或其他本地化前缀。按路径识别语言，不依赖菜单顺序。
+    // 某些共用域名有 /us/ 或其他本地化前缀。按路径识别语言，不依赖清单顺序。
     const localPath = path.replace(/^\/[a-z]{2}(?:-[a-z]{2})?(?=\/(?:dictionary|spellcheck|search|definition)\b)/i, '');
     const cambridge = host === 'dictionary.cambridge.org';
     const collins = host === 'www.collinsdictionary.com';
@@ -842,7 +855,7 @@
         'input[placeholder*="搜索"], input[placeholder*="search" i]');
   }
 
-  // 导出当前模式的完整已保存菜单，保留隐藏项和扩展字段。
+  // 导出当前模式已保存的完整清单，保留隐藏项和扩展字段。
   const menuJSON = rows => JSON.stringify(rows, null, 2);
   function exportPopClip() {
     try {
@@ -1009,7 +1022,7 @@
     .notice { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#fff; box-shadow:0 0 12px #0000001f; padding:10px 16px; border-radius:4px; z-index:999994; white-space:nowrap; }
     .error { color:#b22929; overflow-wrap:anywhere; }
     .error.ok { color:var(--as-primary-color); }
-    /* 仅本地菜单编辑器使用，沿用原版设置抽屉的配色。 */
+    /* 仅本地清单编辑器使用，沿用原版设置抽屉的配色。 */
     .editor { width:min(520px,100vw); }
     .editor .head, .editor .row, .editor .actions { display:flex; align-items:center; gap:8px; }
     .editor .head { padding:24px; font-size:16px; }
@@ -1358,7 +1371,7 @@
       else GM_setValue(prefix + key, value);
       return true;
     } catch {
-      message('保存失败，请检查脚本管理器的存储权限。');
+      message(key === 'iconCache' ? '图标缓存清除失败，请重试。' : '设置保存失败，请重试。');
       return false;
     }
   }
@@ -1384,7 +1397,7 @@
     app.style.setProperty('--as-rgb', rgb.join(','));
   }
 
-  // 站点图标。内置小图仅用作加载中或断网时的替补，不写回菜单或远程图标缓存。
+  // 站点图标。内置小图仅用作加载中或断网时的替补，不写回清单或远程图标缓存。
   // 备用图的来源见“维护/图标来源.txt”。
   const { mark, clearIconCache, scheduleIcons, flushIcons } = createIconLoader();
   function createIconLoader() {
@@ -1448,7 +1461,7 @@
     }
 
     function clearIconCache() {
-      if (!window.confirm('确认要清除图标的缓存吗？')) return;
+      if (!window.confirm('清除图标缓存？')) return;
       if (!save('iconCache', undefined)) return;
       iconGeneration++;
       clearTimeout(iconFlush);
@@ -1723,16 +1736,16 @@
     const href = targetURL(item, word, config.profile);
     if (!href && !word?.trim() && item.url.includes('%s')) {
       if (!dialog.open) openSearch('', item, newTab);
-      else message('请先输入关键词。');
+      else message('请输入关键词。');
       return;
     }
-    if (!href) return message('这个搜索地址无效，请检查菜单设置。');
+    if (!href) return message('无法生成检索地址，请检查关键词或网址设置。');
     collapseBar(true);
     try {
       if (newTab) window.open(href, '_blank', 'noopener,noreferrer');
       else window.location.assign(href);
     } catch {
-      message('浏览器未能打开目标网址，请检查网址或网站权限。');
+      message('无法打开目标网址，请检查浏览器设置后重试。');
     }
   }
 
@@ -1966,12 +1979,12 @@
     transition(dialog, offset, 135, () => dialog.close());
   }
 
-  // 5. 搜索、设置与本地编辑。只在用户确认时写入整份菜单。
+  // 5. 搜索、设置与本地编辑。只在用户确认时写入整份清单。
   function openEditor() {
-    modal('菜单设置', 'editor as-side-bar');
+    modal('网站清单', 'editor as-side-bar');
     const head = node('div', 'head');
     head.append(iconButton('返回', 'back', openSettings),
-      node('strong', '', '菜单设置'), iconButton('关闭', 'close', dismissDialog));
+      node('strong', '', '网站清单'), iconButton('关闭', 'close', dismissDialog));
     const content = node('div', 'content');
     dialog.append(head, content);
     presentDialog();
@@ -1995,7 +2008,7 @@
     const input = node('input', 'query se-input');
     input.type = 'text';
     input.autocomplete = 'off';
-    input.placeholder = '输入并搜索';
+    input.placeholder = '输入关键词';
     input.setAttribute('aria-label', '关键词');
     input.value = word;
     input.addEventListener('keydown', e => {
@@ -2094,25 +2107,25 @@
         if (JSON.stringify(latest) !== JSON.stringify(sites)) {
           setCatalog(latest);
           render();
-          return message('已载入其他标签页的新菜单，本次未重置。');
+          return message('已载入新清单。');
         }
-        if (!window.confirm('将当前模式的网站恢复为默认列表？')) return;
+        if (!window.confirm('恢复当前模式的默认清单？')) return;
         if (!writeMenu(profile, base, { current: null, preset: base.preset })) {
-          return message('其他标签页已更新菜单，本次未重置。');
+          return message('清单已在其他标签页更新。');
         }
         setCatalog(base.preset ?? builtInSites(profile));
         render();
-        message('网址已重置。', true);
+        message('清单已重置。', true);
       } catch (error) { message(error.message); }
     };
     body.append(errorBox, radios('profile', '模式'), radios('mode', '方向'),
       radios('glass', '外观'), radios('align', '对齐'), radios('favicon', '图标'),
       colorSetting('primaryColor', '主题色'), colorSetting('primaryTextColor', '文字色'),
-      settingRow('PopClip', button('导出网站菜单', exportPopClip, 'as-button as-button__text')),
+      settingRow('PopClip', button('导出网站清单', exportPopClip, 'as-button as-button__text')),
       settingRow('图标缓存', button('清除', clearIconCache, 'as-button as-button__text')),
-      settingRow('重置网址', button('重置', reset, 'as-button as-button__text')));
+      settingRow('重置清单', button('重置', reset, 'as-button as-button__text')));
     const header = node('header', 'header', '全搜 All Search');
-    const gear = iconButton('菜单设置', 'gear', editList);
+    const gear = iconButton('网站清单', 'gear', editList);
     gear.className = 'gear';
     header.append(gear);
     dialog.append(header, body);
@@ -2149,20 +2162,20 @@
     function commit(makeDefault = false) {
       try {
         const valid = validateList(draft);
-        if (!valid.length) throw new Error('至少保留一项，可使用隐藏功能。');
-        if (makeDefault && !window.confirm('保存当前列表并设为本模式的默认列表？')) return;
+        if (!valid.length) throw new Error('至少保留一个分类。');
+        if (makeDefault && !window.confirm('保存并设为当前模式的默认清单？')) return;
         const next = makeDefault ? { current: null, preset: valid } : { current: valid, preset: base.preset };
         if (!writeMenu(profile, base, next)) {
-          message('其他标签页已更改菜单。未覆盖新版本，当前草稿仍在。');
-          errorBox.append(button('载入最新列表', () => {
-            if (window.confirm('放弃此草稿并载入最新列表？')) editList();
+          message('清单已在其他标签页更新，当前草稿尚未保存。');
+          errorBox.append(button('载入最新清单', () => {
+            if (window.confirm('放弃此草稿并载入最新清单？')) editList();
           }, 'as-button as-button__text'));
           return;
         }
         setCatalog(valid);
         render();
         openSettings();
-        if (makeDefault) message('已保存列表并设为本机默认清单。', true);
+        if (makeDefault) message('已保存并设为当前模式的默认清单。', true);
       } catch (e) {
         message(e.message);
       }
@@ -2173,6 +2186,11 @@
         item.data = { ...item.data, visible: !isVisible(item) };
         draw();
       });
+    }
+
+    function fieldError(field, text = '此处不能为空。') {
+      message(text);
+      field.focus();
     }
 
     function editGroup(create) {
@@ -2196,7 +2214,7 @@
       const actions = node('div', 'actions');
       actions.append(button('确定', () => {
         const text = name.value.trim();
-        if (!text) return message('请填写分类名称。');
+        if (!text) return fieldError(name);
         if (create) {
           draft.push({ nameZh: text, name: 'custom-' + Date.now(), data: { visible: true }, list: [] });
           index = draft.length - 1;
@@ -2229,16 +2247,18 @@
       }
       const actions = node('div', 'actions');
       actions.append(button('确定', () => {
-        if (!name.value.trim() || !safeURL(url.value.trim())) {
-          return message('请填写名称和完整的 HTTP 或 HTTPS 网址。');
-        }
-        items[at] = { ...(current || engine('', '')), nameZh: name.value.trim(), url: url.value.trim() };
+        const title = name.value.trim();
+        const address = url.value.trim();
+        if (!title) return fieldError(name);
+        if (!address) return fieldError(url);
+        if (!safeURL(address)) return fieldError(url, invalidSiteURL);
+        items[at] = { ...(current || engine('', '')), nameZh: title, url: address };
         draw();
       }, 'primary'), button('取消', draw));
       if (current) actions.append(button('移除此项', () => { items.splice(at, 1); draw(); }));
       errorBox.textContent = '';
       content.replaceChildren(errorBox, row('名称', name), row('网址', url),
-        node('p', 'hint', '用 %s 代表关键词，可出现多次。建议使用 HTTPS。确定后还需保存列表。'), actions);
+        node('p', 'hint', '用 %s 代表关键词，可出现多次。建议使用 HTTPS。确定后还需保存清单。'), actions);
       name.focus();
     }
 
@@ -2275,12 +2295,12 @@
       });
       const actions = node('div', 'actions');
       actions.append(
-        button('保存列表', () => commit(), 'primary'),
+        button('保存清单', () => commit(), 'primary'),
         button('添加网站', () => editEngine(items, items.length)),
         button('添加分类', () => editGroup(true)),
         button('设为默认', () => commit(true)),
         button('恢复默认', () => {
-          if (!window.confirm('将本模式的默认列表载入草稿？保存后生效。')) return;
+          if (!window.confirm('将当前模式的默认清单载入草稿？保存后生效。')) return;
           draft = JSON.parse(menuJSON(base.preset ?? builtInSites(profile)));
           index = 0;
           draw();
@@ -2554,6 +2574,13 @@
   }
 
   // 7. 需要站点原生表单的检索与页面初始化。
+  // 提交前移除一次性标记。即使浏览器拒绝修改历史记录，也要完成原生检索。
+  function submitNative(button) {
+    try { history.replaceState(history.state, '', location.pathname + location.search); }
+    catch { /* 保留片段 */ }
+    button.click();
+  }
+
   // 网站异步加载 search_form.js。仅在原生提交处理就绪后点击，st 由网站管理。
   function enableKotobankSearch() {
     let cancel;
@@ -2566,30 +2593,21 @@
           params.has('st') || params.getAll('q').length !== 1 ||
           (params.has('t') && params.get('t') !== 'all')) return;
 
-      let timer;
       const script = document.querySelector('script[src^="/js/search_form.js"],script[src^="https://kotobank.jp/js/search_form.js"]');
-      const deadline = Date.now() + 20000;
+      let observer;
       function stop() {
-        clearTimeout(timer);
-        script?.removeEventListener('load', queue);
-        script?.removeEventListener('error', failed);
-        window.removeEventListener('load', queue);
+        observer?.disconnect();
+        script?.removeEventListener('load', submit);
+        script?.removeEventListener('error', stop);
+        window.removeEventListener('load', submit);
         document.removeEventListener('input', manual, true);
         document.removeEventListener('click', manual, true);
         document.removeEventListener('submit', manual, true);
         window.removeEventListener('pagehide', stop);
         cancel = null;
       }
-      function failed() {
-        stop();
-        if (location.href === page.href) message('コトバンク检索尚未就绪，请点击「検索」。');
-      }
       function manual(event) {
         if (event.isTrusted && event.target.closest?.('form')) stop();
-      }
-      function queue() {
-        clearTimeout(timer);
-        timer = setTimeout(submit, 0);
       }
       function submit() {
         if (location.href !== page.href) return stop();
@@ -2605,14 +2623,14 @@
               !form.querySelector('input[type="hidden"][name="st"]')?.value) break;
           if (input.value.trim() !== word || (type && type.value !== 'all')) return stop();
           stop();
-          try {
-            history.replaceState(history.state, '', page.pathname + page.search);
-            button.click();
-          } catch { message('请点击页面上的「検索」完成检索。'); }
-          return;
+          return submitNative(button);
         }
-        if (Date.now() < deadline) timer = setTimeout(submit, 150);
-        else failed();
+        // 表单或隐藏字段尚未就绪，只在相关 DOM 变化后重试。
+        if (!observer) {
+          observer = new MutationObserver(submit);
+          observer.observe(root, { childList: true, subtree: true,
+            attributeFilter: ['value', 'disabled', 'name', 'type', 'action', 'method'] });
+        }
       }
       cancel = stop;
       window.addEventListener('pagehide', stop);
@@ -2620,19 +2638,18 @@
       document.addEventListener('click', manual, true);
       document.addEventListener('submit', manual, true);
       // 异步脚本可能晚于 DOMContentLoaded，也可能在全搜注入前就已执行。
-      if (document.readyState === 'complete') queue();
+      if (document.readyState === 'complete') submit();
       else {
-        script?.addEventListener('load', queue);
-        script?.addEventListener('error', failed);
-        window.addEventListener('load', queue);
-        timer = setTimeout(failed, 20000);
+        script?.addEventListener('load', submit);
+        script?.addEventListener('error', stop);
+        window.addEventListener('load', submit);
       }
     }
     window.addEventListener('hashchange', start);
     start();
   }
 
-  // 北大法宝使用首页原生检索。只在带全搜片段时短暂监听表单，不等图片等资源。
+  // 北大法宝使用首页原生检索。只在带全搜片段时监听表单，不等图片等资源。
   function enablePkuSearch() {
     let stop;
     let lastField, lastValue;
@@ -2645,14 +2662,9 @@
 
       let timer, filled;
       const observer = new MutationObserver(schedule);
-      const deadline = setTimeout(() => {
-        cancel();
-        if (url === location.href) message('北大法宝检索框尚未就绪，请手动检索。');
-      }, 15000);
       function cancel() {
         observer.disconnect();
         clearTimeout(timer);
-        clearTimeout(deadline);
         window.removeEventListener('load', schedule);
         window.removeEventListener('pagehide', cancel);
         document.removeEventListener('DOMContentLoaded', schedule);
@@ -2679,7 +2691,7 @@
         if (!ready(field) || field.readOnly || !button) return;
         if (field.value && field.value !== keyword && !(field === lastField && field.value === lastValue)) {
           cancel();
-          message('检索框已有其他内容，已保留原文。');
+          message('检索框已有其他内容。');
           return;
         }
         if (filled !== field) {
@@ -2695,8 +2707,7 @@
         if (location.href !== url || field.value !== keyword) return cancel();
         if (!field.isConnected || !button.isConnected || !ready(button)) return;
         cancel();
-        try { history.replaceState(history.state, '', location.pathname + location.search); } catch { /* 保留片段 */ }
-        button.click();
+        submitNative(button);
       }
 
       stop = cancel;
@@ -2707,7 +2718,7 @@
       document.addEventListener('DOMContentLoaded', schedule, { once: true });
       observer.observe(root, { childList: true, subtree: true, attributes: true,
         attributeFilter: ['id', 'class', 'style', 'hidden', 'disabled', 'readonly', 'aria-disabled'] });
-      schedule();
+      if (document.readyState !== 'loading') fill();
     }
     window.addEventListener('hashchange', start);
     start();
@@ -2728,7 +2739,7 @@
     if (typeof GM_registerMenuCommand === 'function') {
       GM_registerMenuCommand('全搜 · 打开搜索', () => { restore(); openSearch(pageWord(info)); });
       GM_registerMenuCommand('全搜 · 设置', () => { restore(); openSettings(); });
-      GM_registerMenuCommand('全搜 · 导出网站菜单 TXT', exportPopClip);
+      GM_registerMenuCommand('全搜 · 导出网站清单 TXT', exportPopClip);
     }
   }
 
