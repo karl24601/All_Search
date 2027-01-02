@@ -21,10 +21,8 @@
 // @connect      z-lib.sk
 // @run-at       document-end
 // @noframes
-// 已移除 @downloadURL/@updateURL，避免自动更新覆盖本地修改
 // ==/UserScript==
 
-// 基于 karl 的 2.0 版和 endday / all-search 项目重构，沿用原命名空间并兼容旧版 GM 菜单。
 // SPDX-License-Identifier: GPL-3.0-only
 (() => {
   'use strict';
