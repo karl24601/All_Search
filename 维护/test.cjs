@@ -106,7 +106,7 @@ for (const text of ['检索','民法典','C++ & 法学','Zürich','书名 #1 / 1
   assert.equal(params.get('actualQuery'),text);
   assert.equal(params.get('query'),text);
 }
-// 内置列表与用户清单独立。对旧模板也只做校验，读取和再次保存均不得改写。
+// 内置清单与用户清单独立。对旧模板也只做校验，读取和再次保存均不得改写。
 const oldNlc = nlc.replace('&fromHome=', '&orderBy=RELATIVE&fromHome=');
 const userURLs = [
   'https://z-library.gy/s/%s', 'https://zlib.li/s/%s?', 'https://www.pexels.com/zh-cn/search/%s',
@@ -158,6 +158,18 @@ for (const rows of [custom,custom[0].list]) {
 }
 assert.equal(menu({display:'general',sites:'bad'})[0].title,'一般模式配置有误');
 assert.equal(menu({display:'general',sites:'[{"name":"bad","url":"javascript:alert(0)"}]'})[0].title,'一般模式配置有误');
+// 数字名称（包括 0）和原始序号应保留，隐藏项也计入序号。
+{
+  const hidden = {name:'隐藏',url:'https://example.org/',data:{visible:false}};
+  const original = [{name:0,list:[hidden,{nameZh:123,url:'https://example.org/search?q=%s'}]}];
+  const readState = current => tab({'menu.v1.general':{current,preset:null}}).menuState('general');
+  assert.deepEqual(structuredClone(readState(original).current),original);
+  assert.throws(()=>readState([]),/当前清单没有分类/);
+  assert.throws(()=>readState([{}]),/第 1 个分类缺少名称/);
+  assert.throws(()=>readState([{name:0,list:{}}]),/0：网站清单格式错误/);
+  assert.throws(()=>readState([{name:'日语',list:[hidden,{}]}]),/日语：第 2 个网站缺少名称/);
+  assert.throws(()=>readState([{name:0,list:[{name:123,url:'abc'}]}]),/123 的网址格式不正确/);
+}
 const db = {}, fault = {}, a = tab(db,fault), b = tab(db);
 const base = a.menuState('general'), other = b.menuState('general');
 const modified = {current:custom,preset:null};
@@ -176,7 +188,7 @@ assert.equal(api.menuJSON(b.loadSites('foreign')),api.menuJSON(api.builtInSites(
 for (const corrupt of ['{', '[]', '{"current":null}', '{"current":[],"preset":null}']) {
   assert.throws(()=>tab({'menu.v1.general':corrupt}).menuState('general'));
 }
-// 2.7.2：检查老菜单、日语入口及带 st 的结果页，连跳目标独立比对。
+// 2.7.2：检查旧清单、日语入口及带 st 的结果页，连跳目标独立比对。
 const retired = {nameZh:'旧日语词典',url:'https://yourei.jp/%s'};
 const sing = 'http://search.5sing.kugou.com/home/index?keyword=%s';
 const kotobank = 'https://kotobank.jp/search?q=%s';
@@ -213,10 +225,15 @@ const userCategories=menu({sites:JSON.stringify(languages),display:'general'}).s
 assert.deepEqual(Array.from(userCategories,g=>g.title),['英语','日语','德语']);
 // 模拟延迟出现的同名表单与异步提交脚本，验证只点击一次。
 {
-  const from = source.indexOf('  function enableKotobankSearch()');
+  const from = source.indexOf('  function submitNative(button)');
   const to = source.indexOf('  // 北大法宝使用首页原生检索',from);
   assert.ok(from>0 && to>from);
-  const events=new Map(), timers=new Set();
+  const events=new Map(), watchers=new Set();
+  class MutationObserver {
+    constructor(callback){this.callback=callback}
+    observe(){watchers.add(this.callback)}
+    disconnect(){watchers.delete(this.callback)}
+  }
   const eventTarget={
     addEventListener:(k,fn)=>events.set(k,fn),
     removeEventListener:(k,fn)=>{if(events.get(k)===fn)events.delete(k)}
@@ -238,16 +255,15 @@ assert.deepEqual(Array.from(userCategories,g=>g.title),['英语','日语','德�
     f.querySelector=sel=>sel.includes('hidden')?f.hidden:sel.startsWith('select')?{value:'all'}:sel.includes('submit')?f.button:f.field;
     return f;
   }
-  const tick=()=>{for(const fn of [...timers]){timers.delete(fn);fn()}};
-  const run=path=>{url.href=new URL(path,url).href;events.get('hashchange')();tick()};
+  const mutate=()=>{for(const fn of [...watchers])fn()};
+  const run=path=>{url.href=new URL(path,url).href;events.get('hashchange')()};
   vm.runInNewContext(source.slice(from,to)+'enableKotobankSearch();',{
     window:eventTarget,document,location:url,URL,
     history:{replaceState:(_,title,path)=>url.href=new URL(path,url).href},
-    setTimeout:fn=>{timers.add(fn);return fn},clearTimeout:fn=>timers.delete(fn)
+    root:{},MutationObserver
   });
-  tick();
   document.forms.push(form(0),form(1));
-  tick();tick();
+  mutate();mutate();
   assert.deepEqual(clicks,[[1,'']]);
   for(const path of ['/search?q=検','/search?q=検&st=result#allsearch','/search?q=#allsearch','/search?q=検&q=検#allsearch','/word/検#allsearch'])run(path);
   document.forms[1].field.value='変更';
@@ -257,9 +273,9 @@ assert.deepEqual(Array.from(userCategories,g=>g.title),['英语','日语','德�
   run('/search?q=検#allsearch');
   events.get('input')({isTrusted:true,target:{closest:()=>document.forms[1]}});
   document.forms[1].button.disabled=false;
-  tick();
+  mutate();
   assert.deepEqual(clicks,[[1,'']]);
-  assert.equal(timers.size,0);
+  assert.equal(watchers.size,0);
   document.readyState='interactive';
   document.forms.push(form(2));
   const bottom=document.forms[1];
@@ -270,26 +286,28 @@ assert.deepEqual(Array.from(userCategories,g=>g.title),['英语','日语','德�
   assert.equal(clicks.length,1);
   assert.equal(scriptEvents.has('load'),true);
   scriptEvents.get('load')();
-  tick();
   assert.equal(clicks.length,1);
   bottom.hidden.value='present';
-  tick();
+  mutate();
   events.get('load')?.();
-  tick();
   assert.deepEqual(clicks,[[1,''],[1,'']]);
   assert.equal(scriptEvents.size,0);
-  assert.equal(timers.size,0);
+  assert.equal(watchers.size,0);
   url.hash='#allsearch';
   events.get('hashchange')();
   events.get('load')();
-  tick();
   assert.equal(clicks.length,3);
   assert.equal(scriptEvents.size,0);
   url.hash='#allsearch';
   events.get('hashchange')();
+  scriptEvents.get('error')();
+  events.get('load')?.();
+  assert.equal(clicks.length,3);
+  assert.equal(scriptEvents.size,0);
+  events.get('hashchange')();
   events.get('pagehide')();
   assert.equal(scriptEvents.size,0);
-  assert.equal(timers.size,0);
+  assert.equal(watchers.size,0);
 }
 
 const zlibAction=menu({display:'general'}).find(g=>g.title==='图书').submenu().find(x=>x.title==='Z-Library');
