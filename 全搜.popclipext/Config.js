@@ -196,8 +196,20 @@
   }
 
   function label(item) {
-    return [item?.nameZh, item?.name].find(s => typeof s === 'string' && s.trim())?.trim() || '';
+    for (const value of [item?.nameZh, item?.name]) {
+      if (Number.isFinite(value)) return String(value);
+      if (typeof value === 'string' && value.trim()) return value.trim();
+    }
+    return '';
   }
+
+  function requireName(item, position) {
+    const name = label(item);
+    if (!name) throw new Error(position + '缺少名称。');
+    return name;
+  }
+
+  const invalidSiteURL = '网址格式不正确，请填写完整的 HTTP 或 HTTPS 网址。';
 
   // 网址和关键词。始终传递原文，只在最终导航时进行一次编码。
   function safeURL(value) {
@@ -263,35 +275,36 @@
 // END AllSearch
 
 // 显式导入的 TXT 使用脚本导出的顺序、网址和可见性。
-function parseSites(data) {
-  if (!Array.isArray(data)) throw new Error('请粘贴完整的网站 JSON 数组');
-  // 两种格式都按原顺序读取。平铺列表不增加分组或额外站点。
-  if (data.every(row => row && !('list' in Object(row)))) {
-    return data.filter(isVisible).map((row, index) => {
-      if (!label(row) || !safeURL(row.url)) throw new Error('第 ' + (index + 1) + ' 个网站的名称或网址无效');
-      return {title:label(row), url:row.url};
-    });
+function visibleSites(data, category = '') {
+  const rows = [];
+  for (const [index, item] of data.entries()) {
+    if (!isVisible(item)) continue;
+    const position = (category ? category + '：' : '') + `第 ${index + 1} 个网站`;
+    const title = requireName(item, position);
+    if (!safeURL(item.url)) {
+      throw new Error(position + '的' + (category ? '网址格式不正确。' : invalidSiteURL));
+    }
+    rows.push({title, url: item.url});
   }
+  return rows;
+}
+
+function parseSites(data) {
+  if (!Array.isArray(data)) throw new Error('网站清单格式错误，请粘贴脚本导出的 TXT 全文。');
+  if (data.every(row => !('list' in Object(row)))) return visibleSites(data);
   const groups = [];
   for (const [index, group] of data.entries()) {
-    if (!label(group) || !Array.isArray(group.list)) {
-      throw new Error('第 ' + (index + 1) + ' 项缺少分类名称或 list');
-    }
+    const position = `第 ${index + 1} 个分类`;
+    const title = requireName(group, position);
+    if (!Array.isArray(group.list)) throw new Error(position + '的网站清单格式错误。');
     if (!isVisible(group)) continue;
-    const rows = [];
-    for (const [n, item] of group.list.entries()) {
-      if (!isVisible(item)) continue;
-      if (!label(item) || !safeURL(item.url)) {
-        throw new Error(label(group) + ' 第 ' + (n + 1) + ' 项名称或网址无效');
-      }
-      rows.push({title: label(item), url: item.url});
-    }
-    if (rows.length) groups.push({title:label(group),rows});
+    const rows = visibleSites(group.list, title);
+    if (rows.length) groups.push({title, rows});
   }
   return groups;
 }
 
-// 一般模式沿用旧插件的 sites 键；外语配置单独保存。两个菜单互不覆盖。
+// 一般模式沿用旧插件的 sites 键；外语配置单独保存。两份清单互不覆盖。
 function siteAction(site, profile) {
   return {
     title: site.title, icon: null,
@@ -299,7 +312,7 @@ function siteAction(site, profile) {
       const text = String(input?.text ?? popclip.input?.text ?? '').trim();
       const target = targetURL(site, text, profile);
       if (!target && !text) return;
-      if (!target) return popclip.showText('无法生成有效网址');
+      if (!target) return popclip.showText('无法生成有效网址，请检查关键词或网址设置。');
       return popclip.openUrl(target);
     }
   };
@@ -316,7 +329,10 @@ function readMenu(profile, value) {
     cache.set(profile, entry);
     return entry;
   } catch (error) {
-    return { raw, items: [], error: error instanceof SyntaxError ? 'JSON 格式错误，请粘贴完整的菜单数组' : error.message };
+    const reason = error instanceof SyntaxError
+      ? '网站清单格式不完整或有误，请重新粘贴全搜导出的 TXT 全文。'
+      : error.message;
+    return { raw, items: [], error: reason };
   }
 }
 
@@ -341,14 +357,16 @@ function categories(input, options) {
   return menu;
 }
 
+const listHelp = '粘贴脚本导出的 TXT 全文，留空则使用默认网站清单。';
+
 defineExtension({
   options: [
     { identifier: 'display', type: 'multiple', label: '显示',
       values: ['both', 'general', 'foreign'], valueLabels: ['全部', '一般模式', '外语模式'], defaultValue: 'both' },
     { identifier: 'sites', type: 'string', label: '一般模式', multiline: true, defaultValue: '',
-      description: '粘贴一般模式导出的 TXT 全文，留空使用内置列表。' },
+      description: listHelp },
     { identifier: 'foreign', type: 'string', label: '外语模式', multiline: true, defaultValue: '',
-      description: '粘贴外语模式导出的 TXT 全文，留空使用内置词典。' }
+      description: listHelp }
   ],
   actions: [{
     title: '全搜', icon: 'magnifier.svg', requirements: ['text'],
