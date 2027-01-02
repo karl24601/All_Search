@@ -8,7 +8,7 @@
 
 - 鼠标悬停页面边缘展开搜索菜单，可沿用当前网页的检索词，也可直接输入关键词。
 - 支持一般搜索和英语、日语、德语词典切换，可自定义网站、分类、排序与外观。
-- 配置保存在本地，支持设为默认、恢复默认及 TXT 清单导出；另提供 macOS PopClip 插件。
+- 配置保存在本地，另提供 PopClip 插件。
 
 ## 默认网站
 
@@ -23,8 +23,8 @@
 
 ## 安装
 
-- 浏览器：安装支持用户脚本的管理器，然后[安装全搜脚本](https://raw.githubusercontent.com/karl24601/All_Search/main/AllSearch.user.js)；已安装的用户可覆盖原脚本。
-- macOS：下载仓库后，双击 `全搜.popclipext` 安装 PopClip 插件。插件的两个菜单可分别导入脚本导出的 TXT 清单。
+- 脚本：安装支持用户脚本的管理器，然后[安装全搜脚本](https://raw.githubusercontent.com/karl24601/All_Search/main/AllSearch.user.js)；已安装的用户可覆盖原脚本。
+- PopClip 插件：下载仓库后，双击 `全搜.popclipext` 安装 PopClip 插件。插件的两个菜单可分别导入脚本导出的 TXT 清单。
 
 ## 维护
 
